@@ -1,0 +1,26 @@
+# ---- Node.js / backend ----
+node_modules/
+npm-debug.log*
+backend/data/
+backend/*.log
+
+# ---- Android / Gradle ----
+android/.gradle/
+android/build/
+android/app/build/
+android/.idea/
+android/local.properties
+android/*.iml
+android/app/*.iml
+android/captures/
+android/.externalNativeBuild/
+android/.cxx/
+android/app/release/
+android/app/debug/
+
+# ---- IDE / OS ----
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
