@@ -1,10 +1,22 @@
 const express = require("express");
-const { db, logAudit } = require("../db");
+const { db, logAudit, FOOD_SELECT, MEAL_DETAIL_SELECT, GOAL_SELECT } = require("../db");
 const { authRequired } = require("../middleware/auth");
 const { todayStr } = require("../utils/calc");
 
 const router = express.Router();
 const MEAL_TYPES = ["breakfast", "lunch", "dinner", "snack"];
+
+/** Tìm dòng bua_an (ngày + loại bữa) của user, tạo mới nếu chưa có, trả về id. */
+function findOrCreateBuaAn(userId, date, mealType) {
+  const existing = db
+    .prepare("SELECT id FROM bua_an WHERE tai_khoan_id = ? AND ngay = ? AND loai_bua_an = ?")
+    .get(userId, date, mealType);
+  if (existing) return existing.id;
+  const info = db
+    .prepare("INSERT INTO bua_an (tai_khoan_id, ngay, loai_bua_an) VALUES (?,?,?)")
+    .run(userId, date, mealType);
+  return info.lastInsertRowid;
+}
 
 // FR08 + FR10 - Ghi nhận bữa ăn / thêm thực phẩm vào nhật ký
 router.post("/", authRequired, (req, res) => {
@@ -18,7 +30,7 @@ router.post("/", authRequired, (req, res) => {
   let entryName, calories, protein_g, carbs_g, fat_g, fiber_g, foodId = null;
 
   if (food_id) {
-    const food = db.prepare("SELECT * FROM foods WHERE id = ?").get(food_id);
+    const food = db.prepare(`${FOOD_SELECT} WHERE id = ?`).get(food_id);
     if (!food) return res.status(404).json({ error: "Không tìm thấy thực phẩm trong cơ sở dữ liệu" });
     foodId = food.id;
     entryName = food.name;
@@ -39,22 +51,25 @@ router.post("/", authRequired, (req, res) => {
     return res.status(400).json({ error: "Cần chọn thực phẩm hoặc nhập thủ công tên + calo" });
   }
 
+  const buaAnId = findOrCreateBuaAn(req.user.id, d, meal_type);
   const info = db
     .prepare(
-      `INSERT INTO meal_entries (user_id, food_id, date, meal_type, name, portion, calories, protein_g, carbs_g, fat_g, fiber_g)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?)`
+      `INSERT INTO chi_tiet_bua_an (bua_an_id, thuc_pham_id, ten, so_luong, calo, protein, carb, chat_beo, chat_xo)
+       VALUES (?,?,?,?,?,?,?,?,?)`
     )
-    .run(req.user.id, foodId, d, meal_type, entryName, p, calories, protein_g, carbs_g, fat_g, fiber_g);
-  logAudit(req.user.id, "ADD_MEAL_ENTRY", "meal_entries", info.lastInsertRowid, { date: d, meal_type, entryName });
+    .run(buaAnId, foodId, entryName, p, calories, protein_g, carbs_g, fat_g, fiber_g);
+  logAudit(req.user.id, "ADD_MEAL_ENTRY", "chi_tiet_bua_an", info.lastInsertRowid, { date: d, meal_type, entryName });
 
-  res.status(201).json({ entry: db.prepare("SELECT * FROM meal_entries WHERE id = ?").get(info.lastInsertRowid) });
+  res.status(201).json({ entry: db.prepare(`${MEAL_DETAIL_SELECT} WHERE ct.id = ?`).get(info.lastInsertRowid) });
 });
 
 router.delete("/:id", authRequired, (req, res) => {
-  const entry = db.prepare("SELECT * FROM meal_entries WHERE id = ? AND user_id = ?").get(req.params.id, req.user.id);
+  const entry = db
+    .prepare(`${MEAL_DETAIL_SELECT} WHERE ct.id = ? AND ba.tai_khoan_id = ?`)
+    .get(req.params.id, req.user.id);
   if (!entry) return res.status(404).json({ error: "Không tìm thấy mục nhật ký" });
-  db.prepare("DELETE FROM meal_entries WHERE id = ?").run(entry.id);
-  logAudit(req.user.id, "DELETE_MEAL_ENTRY", "meal_entries", entry.id);
+  db.prepare("DELETE FROM chi_tiet_bua_an WHERE id = ?").run(entry.id);
+  logAudit(req.user.id, "DELETE_MEAL_ENTRY", "chi_tiet_bua_an", entry.id);
   res.json({ message: "Đã xóa khỏi nhật ký" });
 });
 
@@ -62,7 +77,7 @@ router.delete("/:id", authRequired, (req, res) => {
 router.get("/", authRequired, (req, res) => {
   const d = req.query.date || todayStr();
   const rows = db
-    .prepare("SELECT * FROM meal_entries WHERE user_id = ? AND date = ? ORDER BY created_at")
+    .prepare(`${MEAL_DETAIL_SELECT} WHERE ba.tai_khoan_id = ? AND ba.ngay = ? ORDER BY ct.ngay_tao`)
     .all(req.user.id, d);
   const grouped = { breakfast: [], lunch: [], dinner: [], snack: [] };
   rows.forEach((r) => grouped[r.meal_type].push(r));
@@ -72,7 +87,9 @@ router.get("/", authRequired, (req, res) => {
 // FR11 + FR12 + FR13 - Tổng calo, chất dinh dưỡng, cảnh báo vượt mức
 router.get("/summary", authRequired, (req, res) => {
   const d = req.query.date || todayStr();
-  const rows = db.prepare("SELECT * FROM meal_entries WHERE user_id = ? AND date = ?").all(req.user.id, d);
+  const rows = db
+    .prepare(`${MEAL_DETAIL_SELECT} WHERE ba.tai_khoan_id = ? AND ba.ngay = ?`)
+    .all(req.user.id, d);
   const totals = rows.reduce(
     (acc, r) => {
       acc.calories += r.calories;
@@ -86,7 +103,7 @@ router.get("/summary", authRequired, (req, res) => {
   );
   Object.keys(totals).forEach((k) => (totals[k] = Math.round(totals[k] * 10) / 10));
 
-  const goal = db.prepare("SELECT * FROM goals WHERE user_id = ?").get(req.user.id);
+  const goal = db.prepare(`${GOAL_SELECT} WHERE tai_khoan_id = ?`).get(req.user.id);
   let over_limit = false;
   let calorie_target = null;
   if (goal && goal.daily_calorie_target) {

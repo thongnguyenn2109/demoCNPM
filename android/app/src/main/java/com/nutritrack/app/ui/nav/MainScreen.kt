@@ -5,6 +5,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
@@ -27,7 +28,7 @@ private enum class Tab(val label: String, val icon: androidx.compose.ui.graphics
 fun MainScreen(outerNav: NavHostController, onLoggedOut: () -> Unit) {
     val context = LocalContext.current
     val session = remember { SessionManager(context) }
-    var tab by remember { mutableStateOf(Tab.HOME) }
+    var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     var userName by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {

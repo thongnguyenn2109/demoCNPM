@@ -1,5 +1,5 @@
 const jwt = require("jsonwebtoken");
-const { db } = require("../db");
+const { getUserById } = require("../db");
 
 const JWT_SECRET = process.env.JWT_SECRET || "nutritrack-demo-secret-key-change-me";
 
@@ -9,7 +9,7 @@ function authRequired(req, res, next) {
   if (!token) return res.status(401).json({ error: "Thiếu token xác thực" });
   try {
     const payload = jwt.verify(token, JWT_SECRET);
-    const user = db.prepare("SELECT * FROM users WHERE id = ?").get(payload.uid);
+    const user = getUserById(payload.uid);
     if (!user) return res.status(401).json({ error: "Tài khoản không tồn tại" });
     if (user.locked) return res.status(403).json({ error: "Tài khoản đã bị khóa" });
     delete user.password_hash;

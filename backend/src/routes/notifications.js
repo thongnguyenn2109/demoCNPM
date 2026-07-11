@@ -1,5 +1,5 @@
 const express = require("express");
-const { db } = require("../db");
+const { db, NOTIFICATION_SELECT } = require("../db");
 const { authRequired } = require("../middleware/auth");
 
 const router = express.Router();
@@ -8,7 +8,7 @@ const router = express.Router();
 router.get("/", authRequired, (req, res) => {
   const rows = db
     .prepare(
-      `SELECT * FROM notifications WHERE target_user_id IS NULL OR target_user_id = ? ORDER BY created_at DESC LIMIT 100`
+      `${NOTIFICATION_SELECT} WHERE nguoi_nhan_id IS NULL OR nguoi_nhan_id = ? ORDER BY ngay_tao DESC LIMIT 100`
     )
     .all(req.user.id);
   res.json({ notifications: rows });

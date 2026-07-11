@@ -1,5 +1,5 @@
 const express = require("express");
-const { db, logAudit } = require("../db");
+const { db, logAudit, GOAL_SELECT, getUserById } = require("../db");
 const { authRequired } = require("../middleware/auth");
 const { computeBmi, computeCalorieGoal } = require("../utils/calc");
 
@@ -24,10 +24,11 @@ router.put("/me", authRequired, (req, res) => {
     return res.status(400).json({ error: "Cân nặng không hợp lệ" });
   }
   const current = req.user;
+  db.prepare(`UPDATE nguoi_dung SET ho_ten = ? WHERE tai_khoan_id = ?`).run(name ?? current.name, current.id);
   db.prepare(
-    `UPDATE users SET name = ?, age = ?, gender = ?, height_cm = ?, weight_kg = ?, activity_level = ? WHERE id = ?`
+    `UPDATE ho_so_suc_khoe SET tuoi = ?, gioi_tinh = ?, chieu_cao = ?, can_nang_hien_tai = ?, muc_van_dong = ?
+     WHERE nguoi_dung_id = (SELECT id FROM nguoi_dung WHERE tai_khoan_id = ?)`
   ).run(
-    name ?? current.name,
     age ?? current.age,
     gender ?? current.gender,
     height_cm ?? current.height_cm,
@@ -35,8 +36,8 @@ router.put("/me", authRequired, (req, res) => {
     activity_level ?? current.activity_level,
     current.id
   );
-  logAudit(current.id, "UPDATE_PROFILE", "users", current.id, req.body);
-  const updated = db.prepare("SELECT * FROM users WHERE id = ?").get(current.id);
+  logAudit(current.id, "UPDATE_PROFILE", "nguoi_dung", current.id, req.body);
+  const updated = getUserById(current.id);
   res.json({ user: publicUser(updated) });
 });
 
@@ -65,23 +66,23 @@ router.put("/me/goal", authRequired, (req, res) => {
     activityLevel: u.activity_level,
     goalType: goal_type,
   });
-  const existing = db.prepare("SELECT id FROM goals WHERE user_id = ?").get(u.id);
+  const existing = db.prepare("SELECT id FROM muc_tieu_suc_khoe WHERE tai_khoan_id = ?").get(u.id);
   if (existing) {
     db.prepare(
-      `UPDATE goals SET goal_type=?, target_weight_kg=?, target_date=?, daily_calorie_target=?, protein_target_g=?, carbs_target_g=?, fat_target_g=?, updated_at = datetime('now') WHERE user_id = ?`
+      `UPDATE muc_tieu_suc_khoe SET loai_muc_tieu=?, can_nang_muc_tieu=?, ngay_muc_tieu=?, calo_muc_tieu=?, protein_muc_tieu=?, carb_muc_tieu=?, chat_beo_muc_tieu=?, ngay_cap_nhat = datetime('now') WHERE tai_khoan_id = ?`
     ).run(goal_type, target_weight_kg ?? null, target_date ?? null, calc.calorie_target, calc.protein_g, calc.carbs_g, calc.fat_g, u.id);
   } else {
     db.prepare(
-      `INSERT INTO goals (user_id, goal_type, target_weight_kg, target_date, daily_calorie_target, protein_target_g, carbs_target_g, fat_target_g) VALUES (?,?,?,?,?,?,?,?)`
+      `INSERT INTO muc_tieu_suc_khoe (tai_khoan_id, loai_muc_tieu, can_nang_muc_tieu, ngay_muc_tieu, calo_muc_tieu, protein_muc_tieu, carb_muc_tieu, chat_beo_muc_tieu) VALUES (?,?,?,?,?,?,?,?)`
     ).run(u.id, goal_type, target_weight_kg ?? null, target_date ?? null, calc.calorie_target, calc.protein_g, calc.carbs_g, calc.fat_g);
   }
-  logAudit(u.id, "SET_GOAL", "goals", u.id, req.body);
-  const goal = db.prepare("SELECT * FROM goals WHERE user_id = ?").get(u.id);
+  logAudit(u.id, "SET_GOAL", "muc_tieu_suc_khoe", u.id, req.body);
+  const goal = db.prepare(`${GOAL_SELECT} WHERE tai_khoan_id = ?`).get(u.id);
   res.json({ goal, calc });
 });
 
 router.get("/me/goal", authRequired, (req, res) => {
-  const goal = db.prepare("SELECT * FROM goals WHERE user_id = ?").get(req.user.id);
+  const goal = db.prepare(`${GOAL_SELECT} WHERE tai_khoan_id = ?`).get(req.user.id);
   if (!goal) return res.status(404).json({ error: "Chưa thiết lập mục tiêu sức khỏe" });
   res.json({ goal });
 });
@@ -89,7 +90,7 @@ router.get("/me/goal", authRequired, (req, res) => {
 // FR07 - Gợi ý nhu cầu calo hằng ngày (tính lại theo dữ liệu hiện tại, không cần lưu)
 router.get("/me/calorie-suggestion", authRequired, (req, res) => {
   const u = req.user;
-  const goal = db.prepare("SELECT * FROM goals WHERE user_id = ?").get(u.id);
+  const goal = db.prepare(`${GOAL_SELECT} WHERE tai_khoan_id = ?`).get(u.id);
   if (!u.height_cm || !u.weight_kg || !u.age || !u.gender) {
     return res.status(400).json({ error: "Thiếu thông tin cá nhân (tuổi/giới tính/chiều cao/cân nặng)" });
   }

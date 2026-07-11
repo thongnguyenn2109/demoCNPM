@@ -1,7 +1,7 @@
 const express = require("express");
 const PDFDocument = require("pdfkit");
 const ExcelJS = require("exceljs");
-const { db } = require("../db");
+const { db, FOOD_SELECT, MEAL_DETAIL_SELECT, WATER_LOG_SELECT, WEIGHT_LOG_SELECT, GOAL_SELECT } = require("../db");
 const { authRequired } = require("../middleware/auth");
 const { todayStr } = require("../utils/calc");
 
@@ -19,13 +19,13 @@ function rangeDates(range, dateStr) {
 function buildReport(userId, range, dateStr) {
   const { start, end } = rangeDates(range, dateStr);
   const meals = db
-    .prepare("SELECT * FROM meal_entries WHERE user_id = ? AND date BETWEEN ? AND ? ORDER BY date")
+    .prepare(`${MEAL_DETAIL_SELECT} WHERE ba.tai_khoan_id = ? AND ba.ngay BETWEEN ? AND ? ORDER BY ba.ngay`)
     .all(userId, start, end);
   const water = db
-    .prepare("SELECT * FROM water_logs WHERE user_id = ? AND date BETWEEN ? AND ? ORDER BY date")
+    .prepare(`${WATER_LOG_SELECT} WHERE tai_khoan_id = ? AND ngay BETWEEN ? AND ? ORDER BY ngay`)
     .all(userId, start, end);
   const weight = db
-    .prepare("SELECT * FROM weight_logs WHERE user_id = ? AND date BETWEEN ? AND ? ORDER BY date")
+    .prepare(`${WEIGHT_LOG_SELECT} WHERE tai_khoan_id = ? AND ngay BETWEEN ? AND ? ORDER BY ngay`)
     .all(userId, start, end);
 
   const byDate = {};
@@ -136,16 +136,20 @@ router.get("/export", authRequired, async (req, res) => {
 
 // FR18 - Gợi ý thực đơn
 router.get("/menu-suggestion", authRequired, (req, res) => {
-  const goal = db.prepare("SELECT * FROM goals WHERE user_id = ?").get(req.user.id);
+  const goal = db.prepare(`${GOAL_SELECT} WHERE tai_khoan_id = ?`).get(req.user.id);
   if (!goal || !goal.daily_calorie_target) {
     return res.status(400).json({ error: "Vui lòng thiết lập mục tiêu sức khỏe trước để nhận gợi ý thực đơn" });
   }
   const d = req.query.date || todayStr();
-  const summary = db.prepare("SELECT SUM(calories) c FROM meal_entries WHERE user_id = ? AND date = ?").get(req.user.id, d);
+  const summary = db
+    .prepare(
+      `SELECT SUM(ct.calo) c FROM chi_tiet_bua_an ct JOIN bua_an ba ON ba.id = ct.bua_an_id WHERE ba.tai_khoan_id = ? AND ba.ngay = ?`
+    )
+    .get(req.user.id, d);
   const eaten = summary.c || 0;
   const remaining = Math.max(0, goal.daily_calorie_target - eaten);
 
-  const foods = db.prepare("SELECT * FROM foods ORDER BY RANDOM()").all();
+  const foods = db.prepare(`${FOOD_SELECT} ORDER BY RANDOM()`).all();
   const suggestion = { breakfast: [], lunch: [], dinner: [], snack: [] };
   const buckets = [
     { key: "breakfast", budget: remaining * 0.25 },
